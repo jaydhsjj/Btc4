@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BTC 15-minute tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0e1621;--panel:#162231;--line:#26364a;--tx:#e8eef6;--mut:#8da0b6;--yes:#3ddc97;--no:#ff6b5e;--wait:#f2c14e;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:light){:root{--bg:#f1f4f8;--panel:#fff;--line:#d8e0ea;--tx:#101a27;--mut:#5b6b7f;--yes:#0f9d63;--no:#d6402f;--wait:#b7830b}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font-family:'Bricolage Grotesque',system-ui,-apple-system,sans-serif}
+body{max-width:560px;margin:0 auto;padding:16px 14px 40px}
+.num{font-variant-numeric:tabular-nums}
+header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+h1{font-size:18px;font-weight:600;margin:0}
+#btc{font-size:22px;font-weight:800}
+#hero{border-radius:20px;padding:22px 18px;text-align:center;background:var(--panel);border:2px solid var(--line);transition:border-color .3s,background .3s}
+#hero.yes{border-color:var(--yes);background:color-mix(in srgb,var(--yes) 14%,var(--panel))}
+#hero.no{border-color:var(--no);background:color-mix(in srgb,var(--no) 14%,var(--panel))}
+#sig{font-size:44px;font-weight:800;line-height:1}
+#hero.yes #sig{color:var(--yes)}#hero.no #sig{color:var(--no)}#hero.wait #sig{color:var(--wait)}
+#why{color:var(--mut);margin-top:10px;font-size:15px;line-height:1.4}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+.panel h2{font-size:14px;font-weight:600;color:var(--mut);margin:0 0 10px}
+.bar{position:relative;height:16px;border-radius:8px;background:linear-gradient(90deg,var(--no),var(--line) 50%,var(--yes));margin:22px 0 8px}
+.mk{position:absolute;top:-7px;width:3px;height:30px;border-radius:2px;background:var(--tx);transform:translateX(-50%)}
+.mk span{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap;color:var(--mut)}
+.mk.m2{background:var(--wait)}.mk.m2 span{top:34px;color:var(--wait)}
+.barlab{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:22px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cell{border-top:1px solid var(--line);padding-top:8px}
+.cell b{display:block;font-size:19px;font-weight:600}
+.cell small{color:var(--mut);font-size:12px}
+canvas{width:100%;height:130px;display:block}
+#log div{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+#log div:first-child{border-top:0}
+.pos{color:var(--yes)}.neg{color:var(--no)}
+label{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:14px}
+input[type=range]{width:55%}
+#err{display:none;margin-top:12px;padding:12px;border-radius:12px;background:color-mix(in srgb,var(--no) 16%,var(--panel));border:1px solid var(--no);font-size:14px}
+footer{color:var(--mut);font-size:12px;margin-top:16px;line-height:1.5}
+</style>
+</head>
+<body>
+<header><h1>BTC 15-minute tracker</h1><div id="btc" class="num">…</div></header>
+
+<section id="hero" class="wait">
+  <div id="sig">Loading</div>
+  <div id="why">Fetching live prices…</div>
+</section>
+<div id="err"></div>
+
+<section class="panel">
+  <h2>Model vs. Kalshi: chance BTC finishes above the strike</h2>
+  <div class="bar"><div class="mk" id="mModel"><span id="lModel"></span></div><div class="mk m2" id="mMkt"><span id="lMkt"></span></div></div>
+  <div class="barlab"><span>Down (NO)</span><span>Up (YES)</span></div>
+</section>
+
+<section class="panel">
+  <div class="grid">
+    <div class="cell"><small>Strike</small><b class="num" id="strike">–</b></div>
+    <div class="cell"><small>BTC vs. strike</small><b class="num" id="gap">–</b></div>
+    <div class="cell"><small>Time left</small><b class="num" id="left">–</b></div>
+    <div class="cell"><small>Trend (EMA 5/15, RSI)</small><b class="num" id="trend">–</b></div>
+    <div class="cell"><small>YES ask / bid</small><b class="num" id="yes">–</b></div>
+    <div class="cell"><small>NO ask / bid</small><b class="num" id="no">–</b></div>
+    <div class="cell"><small>Edge on YES / NO</small><b class="num" id="edge">–</b></div>
+    <div class="cell"><small>Sell if bid reaches</small><b class="num" id="sell">–</b></div>
+  </div>
+</section>
+
+<section class="panel"><h2>Last 30 minutes (dashed line is the strike)</h2><canvas id="chart"></canvas></section>
+
+<section class="panel"><h2>Signal history</h2><div id="log"><div><span style="color:var(--mut)">Buy signals will show up here.</span></div></div></section>
+
+<section class="panel"><h2>Settings</h2>
+  <label>Minimum edge to signal: <span class="num" id="edgeVal"></span><input id="edgeIn" type="range" min="3" max="20" step="1"></label>
+  <label>Sound on new buy signal <input id="soundIn" type="checkbox"></label>
+  <label>Route Kalshi through a CORS proxy <input id="proxyIn" type="checkbox"></label>
+</section>
+
+<footer>Signals come from a simple volatility and momentum model, not a guarantee. Fees and wide spreads can erase small edges. This isn’t financial advice.</footer>
+
+<script>
+const SERIES='KXBTC15M', $=id=>document.getElementById(id);
+let S={edge:8,sound:true,proxy:false}, lastSig='', lastTicker='', history=[];
+try{Object.assign(S,JSON.parse(localStorage.getItem('btc15')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('btc15',JSON.stringify(S))}catch(e){}};
+$('edgeIn').value=S.edge;$('edgeVal').textContent=S.edge+'¢';$('soundIn').checked=S.sound;$('proxyIn').checked=S.proxy;
+$('edgeIn').oninput=e=>{S.edge=+e.target.value;$('edgeVal').textContent=S.edge+'¢';save()};
+$('soundIn').onchange=e=>{S.sound=e.target.checked;save()};
+$('proxyIn').onchange=e=>{S.proxy=e.target.checked;save()};
+
+async function gj(u,proxy){
+  const url=proxy?'https://corsproxy.io/?url='+encodeURIComponent(u):u;
+  const r=await fetch(url); if(!r.ok) throw new Error('HTTP '+r.status); return r.json();
+}
+async function kalshi(){
+  const u='https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker='+SERIES+'&status=open&limit=10';
+  try{return await gj(u,S.proxy)}catch(e){ if(!S.proxy) return await gj(u,true); throw e }
+}
+const px=(m,k)=>{ if(m[k]) return m[k]/100; const d=m[k+'_dollars']; return d!=null?parseFloat(d):null };
+function ncdf(z){const t=1/(1+.2316419*Math.abs(z)),d=.3989423*Math.exp(-z*z/2);
+  const p=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return z>0?1-p:p}
+function ema(a,n){const k=2/(n+1);let e=a[0];for(let i=1;i<a.length;i++)e=a[i]*k+e*(1-k);return e}
+function rsi(c,n=14){let g=0,l=0;for(let i=c.length-n;i<c.length;i++){const d=c[i]-c[i-1];d>0?g+=d:l-=d}return l===0?100:100-100/(1+g/l)}
+const usd=v=>'$'+v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const cents=v=>v==null?'–':Math.round(v*100)+'¢';
+function beep(){if(!S.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator();o.connect(c.destination);o.frequency.value=880;o.start();o.stop(c.currentTime+.25)}catch(e){}}
+
+function chart(closes,strike){
+  const cv=$('chart'),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*dpr;cv.height=h*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
+  const all=closes.concat(strike?[strike]:[]),lo=Math.min(...all),hi=Math.max(...all),pad=(hi-lo)*.1||1;
+  const Y=v=>h-((v-lo+pad)/(hi-lo+2*pad))*h,X=i=>i/(closes.length-1)*w;
+  const cs=getComputedStyle(document.documentElement);
+  g.lineWidth=2;g.strokeStyle=cs.getPropertyValue('--tx');g.beginPath();
+  closes.forEach((v,i)=>i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v)));g.stroke();
+  if(strike){g.setLineDash([6,5]);g.strokeStyle=cs.getPropertyValue('--wait');g.beginPath();g.moveTo(0,Y(strike));g.lineTo(w,Y(strike));g.stroke();g.setLineDash([])}
+}
+
+async function update(){
+  try{
+    const cd=await gj('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60');
+    cd.reverse();const closes=cd.map(c=>c[4]),n=closes.length,btc=closes[n-1];
+    const rets=[];for(let i=n-30;i<n;i++)rets.push(Math.log(closes[i]/closes[i-1]));
+    const mean=rets.reduce((a,b)=>a+b,0)/rets.length;
+    const sigma=Math.sqrt(rets.reduce((a,b)=>a+(b-mean)**2,0)/rets.length);
+    const e5=ema(closes.slice(-30),5),e15=ema(closes.slice(-30),15),r=rsi(closes);
+    const drift=((closes[n-1]-closes[n-6])/5)*.3;
+
+    const mk=await kalshi();
+    const ms=(mk.markets||[]).sort((a,b)=>new Date(a.close_time)-new Date(b.close_time));
+    if(!ms.length) throw new Error('No open Kalshi 15-minute BTC market right now.');
+    const m=ms[0];
+    let strike=m.floor_strike;
+    if(strike==null){const x=((m.yes_sub_title||'')+' '+(m.subtitle||'')+' '+(m.title||'')).replace(/,/g,'').match(/\$(\d{4,6}(\.\d+)?)/);strike=x?parseFloat(x[1]):null}
+    if(strike==null&&m.open_time){const ot=new Date(m.open_time)/1000,c=cd.find(k=>k[0]===ot);if(c)strike=c[3]}
+    if(strike==null) throw new Error('Couldn’t read the strike price from the Kalshi market.');
+    const left=(new Date(m.close_time)-Date.now())/60000, t=Math.max(left,.1);
+    const yA=px(m,'yes_ask'),yB=px(m,'yes_bid'),nA=px(m,'no_ask'),nB=px(m,'no_bid');
+    const z=((btc+drift*t)-strike)/(btc*sigma*Math.sqrt(t)+1e-9);
+    const pY=Math.min(.99,Math.max(.01,ncdf(z))),pN=1-pY;
+    const eY=yA!=null?pY-yA:-1,eN=nA!=null?pN-nA:-1,E=S.edge/100;
+
+    let sig='Wait',cls='wait',why='No clear edge. The market price roughly matches the model.';
+    if(left<1.5){why='Too close to expiry. Wait for the next market.'}
+    else if(eY>E&&eY>=eN){sig='Buy YES';cls='yes';why='Model says '+Math.round(pY*100)+'% for up, Kalshi is charging '+cents(yA)+'.'}
+    else if(eN>E){sig='Buy NO';cls='no';why='Model says '+Math.round(pN*100)+'% for down, Kalshi is charging '+cents(nA)+'.'}
+
+    $('hero').className=cls;$('sig').textContent=sig;$('why').textContent=why;$('err').style.display='none';
+    if(sig!==lastSig&&sig.startsWith('Buy')){
+      beep();
+      history.unshift({t:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),s:sig,btc,strike});history=history.slice(0,8);
+      $('log').innerHTML=history.map(h=>`<div><span>${h.t} · <b class="${h.s==='Buy YES'?'pos':'neg'}">${h.s}</b></span><span class="num">BTC ${usd(h.btc)}</span></div>`).join('');
+    }
+    lastSig=sig;
+
+    $('btc').textContent=usd(btc);
+    $('strike').textContent=usd(strike);
+    const gp=btc-strike;$('gap').textContent=(gp>=0?'+':'')+gp.toFixed(2);$('gap').className='num '+(gp>=0?'pos':'neg');
+    const mm=Math.max(0,Math.floor(left)),ss=Math.max(0,Math.floor((left-mm)*60));$('left').textContent=mm+':'+String(ss).padStart(2,'0');
+    $('trend').textContent=(e5>e15?'Up':'Down')+' · '+Math.round(r);$('trend').className='num '+(e5>e15?'pos':'neg');
+    $('yes').textContent=cents(yA)+' / '+cents(yB);$('no').textContent=cents(nA)+' / '+cents(nB);
+    $('edge').textContent=Math.round(eY*100)+'¢ / '+Math.round(eN*100)+'¢';
+    $('sell').textContent='YES '+cents(pY)+' · NO '+cents(pN);
+    $('mModel').style.left=pY*100+'%';$('lModel').textContent='Model '+Math.round(pY*100)+'%';
+    if(yA!=null){$('mMkt').style.display='';$('mMkt').style.left=yA*100+'%';$('lMkt').textContent='Kalshi '+Math.round(yA*100)+'%'}else $('mMkt').style.display='none';
+    chart(closes.slice(-30),strike);
+  }catch(e){
+    const el=$('err');el.style.display='block';
+    const net=/fetch|HTTP|network/i.test(e.message);
+    el.textContent='Couldn’t update: '+e.message+(net?' Try turning on the CORS proxy in Settings.':'');
+  }
+}
+update();setInterval(update,5000);
+</script>
+</body>
+</html>
